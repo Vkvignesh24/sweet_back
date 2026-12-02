@@ -19,7 +19,23 @@ const wrap = (fn) => (req, res, next) =>
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
-  if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
+
+  // if (process.env.TRUST_PROXY === '1') app.set('trust proxy', 1);
+
+  const isRender = process.env.RENDER === 'true';
+
+  const trustProxy =
+    process.env.TRUST_PROXY !== undefined
+      ? process.env.TRUST_PROXY === '1'
+      : isRender;
+
+  app.set('trust proxy', trustProxy ? 1 : false);
+
+  console.log(
+    '[Security] Trust proxy:',
+    app.get('trust proxy')
+  );
+
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
   app.use(
     cors({
@@ -263,8 +279,8 @@ export function createApp() {
       (err.code === 11000
         ? 409
         : err.name === 'CastError' ||
-            err.name === 'ValidationError' ||
-            err instanceof multer.MulterError
+          err.name === 'ValidationError' ||
+          err instanceof multer.MulterError
           ? 400
           : 500);
     if (status >= 500) console.error(err);
