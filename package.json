@@ -1,0 +1,33 @@
+{
+  "name": "barathi-api",
+  "private": true,
+  "version": "8.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "admin": "node scripts/admin.js",
+    "seed": "node scripts/seed.js",
+    "test": "node --test",
+    "import:catalog": "node scripts/import-catalog.js",
+    "seed:demo": "node scripts/seed.js",
+    "import:names": "node scripts/import-catalog.js --names-only",
+    "audit": "npm audit"
+  },
+  "dependencies": {
+    "express": "^4.22.2",
+    "mongoose": "^8.9.5",
+    "bcryptjs": "2.4.3",
+    "jsonwebtoken": "9.0.2",
+    "cookie-parser": "1.4.7",
+    "cors": "2.8.5",
+    "helmet": "8.0.0",
+    "express-rate-limit": "7.5.0",
+    "multer": "^2.3.0",
+    "dotenv": "^16.4.7",
+    "nodemailer": "^6.10.1"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}
