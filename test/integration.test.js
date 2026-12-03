@@ -169,11 +169,63 @@ test(
       let cat = (await request('/admin/catalog')).data;
       const va = cat.products.find((p) => p._id === a._id).variants[0],
         vb = cat.products.find((p) => p._id === b._id).variants[0];
+      const itemPath = '/admin/products/' + a._id;
+      await models.Product.updateOne(
+        { _id: a._id },
+        { ingredients: 'Previously saved', bestSeller: true }
+      );
+      const oldRows = cat.products.find((p) => p._id === a._id).variants;
+      const edit = (row) => ({
+        name: a.name,
+        category: c._id,
+        variants: [{ ...oldRows[0], ...row }],
+      });
+      assert.equal(
+        (await request(itemPath, 'PUT', edit({ stock: 12, expectedStock: 10 })))
+          .status,
+        200
+      );
+      assert.equal(
+        (await request(itemPath, 'PUT', edit({ stock: 20, expectedStock: 10 })))
+          .status,
+        409
+      );
+      assert.equal((await models.Variant.findById(va._id)).stock, 12);
+      assert.equal(
+        (await request(itemPath, 'PUT', edit({ stock: 10, expectedStock: 12 })))
+          .status,
+        200
+      );
+      const preserved = await models.Product.findById(a._id);
+      assert.equal(preserved.ingredients, 'Previously saved');
+      assert.equal(preserved.bestSeller, true);
+      assert.equal((await request('/admin/coupons')).status, 404);
+      assert.equal(
+        (
+          await request('/quote', 'POST', {
+            coupon: 'OLD',
+            items: [
+              { type: 'single', id: a._id, variant: va._id, quantity: 1 },
+            ],
+          })
+        ).status,
+        400
+      );
+      const extra = await request(itemPath, 'PUT', {
+        ...edit({}),
+        variants: [{ ...va }, { weight: '1 kg', price: 30000, stock: 0 }],
+      });
+      assert.equal(extra.status, 200);
+      const packs = (await request('/admin/catalog')).data.products.find(
+        (p) => p._id === a._id
+      ).variants;
+      assert.equal(packs.length, 2);
+      assert.ok(packs.some((v) => v._id === va._id && v.stock === 10));
+      assert.ok(packs.some((v) => v.weight === '1 kg' && v.stock === 0));
       const bundle = await request('/admin/combos', 'POST', {
         name: 'Combo',
         category: c._id,
         status: 'active',
-        sku: 'AB',
         price: 25000,
         parts: [
           { variant: va._id, quantity: 2 },
@@ -181,6 +233,7 @@ test(
         ],
       });
       assert.equal(bundle.status, 200);
+      assert.match(bundle.data.sku, /^BN-COMBO-/);
       const guestSecret = crypto.randomUUID(),
         key = crypto.randomUUID(),
         body = {

@@ -2,48 +2,24 @@ import crypto from 'node:crypto';
 import { Order, Variant, Coupon, InventoryLog } from './models.js';
 import { catalog, settings } from './catalog.js';
 import { tx } from './config.js';
-import {
-  fail,
-  string,
-  resolveCart,
-  couponDiscount,
-  transition,
-} from './domain.js';
+import { fail, string, resolveCart, transition } from './domain.js';
 export const hash = (s) => crypto.createHash('sha256').update(s).digest('hex');
 export async function quote(body, session) {
   const { products, combos } = await catalog(session),
     cfg = await settings(session);
   const { items, demand, subtotal } = resolveCart(body.items, products, combos);
-  let coupon = null,
-    discount = 0;
-  if (body.coupon) {
-    const code = string(body.coupon, 'coupon', 50).toUpperCase();
-    coupon = await Coupon.findOne({ code, active: true }).session(
-      session || null
-    );
-    const now = Date.now();
-    if (
-      !coupon ||
-      (coupon.start && +coupon.start > now) ||
-      (coupon.end && +coupon.end <= now) ||
-      (coupon.limit && coupon.used >= coupon.limit) ||
-      subtotal < coupon.minimum
-    )
-      fail('Coupon is not available for this cart');
-    discount = couponDiscount(coupon, subtotal);
-  }
+  if (body.coupon)
+    fail('Coupons are no longer accepted. Refresh the cart to continue.');
   const shipping =
-    cfg.freeShipping && subtotal - discount >= cfg.freeShipping
-      ? 0
-      : cfg.shipping;
+    cfg.freeShipping && subtotal >= cfg.freeShipping ? 0 : cfg.shipping;
   return {
     items,
     demand,
     subtotal,
-    discount,
+    discount: 0,
     shipping,
-    total: subtotal - discount + shipping,
-    coupon: coupon?.code || '',
+    total: subtotal + shipping,
+    coupon: '',
   };
 }
 function address(input) {
@@ -80,16 +56,6 @@ export async function place(body, user) {
         );
         if (!updated.modifiedCount)
           fail('Stock changed. Please review your cart.', 409);
-      }
-      if (q.coupon) {
-        const c = await Coupon.findOne({ code: q.coupon }).session(session);
-        if (!c || !c.active || (c.limit && c.used >= c.limit))
-          fail('Coupon no longer available', 409);
-        await Coupon.updateOne(
-          { _id: c._id },
-          { $inc: { used: 1 } },
-          { session }
-        );
       }
       const [o] = await Order.create(
         [

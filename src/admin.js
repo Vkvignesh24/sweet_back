@@ -6,7 +6,6 @@ import {
   Combo,
   Order,
   User,
-  Coupon,
   Content,
   InventoryLog,
   Contact,
@@ -45,7 +44,11 @@ async function categoryId(id, session) {
 async function base(b, session) {
   return {
     name: string(b.name, 'name', 150),
-    slug: slug(b.slug || b.name),
+    slug: b.slug
+      ? slug(b.slug)
+      : /[a-z0-9]/i.test(b.name.slice(0, 100))
+        ? slug(b.name.slice(0, 100))
+        : 'item-' + crypto.randomBytes(8).toString('hex'),
     category: await categoryId(b.category, session),
     description: text(b.description, 'description', 10000),
     short: text(b.short, 'short description'),
@@ -101,7 +104,22 @@ export function adminRoutes(app, wrap) {
     if (!Array.isArray(b.variants) || b.variants.length > 50)
       fail('Invalid variants');
     const product = await tx(async (session) => {
-      const data = { ...(await base(b, session)), ...fields(b) };
+      const previous =
+        req.params.id &&
+        (await Product.findById(req.params.id).session(session).lean());
+      if (req.params.id && !previous) fail('Product not found', 404);
+      const merged = { status: 'active', ...previous, ...b };
+      const data = { ...(await base(merged, session)), ...fields(merged) };
+      if (
+        data.status === 'active' &&
+        (!previous || String(previous.category) !== String(b.category)) &&
+        !(await Category.exists({
+          _id: data.category,
+          status: 'active',
+        }).session(session))
+      )
+        fail('Choose an active category');
+
       let p = req.params.id
         ? await Product.findByIdAndUpdate(req.params.id, data, {
             session,
@@ -140,11 +158,33 @@ export function adminRoutes(app, wrap) {
           )
             fail('Invalid variant');
           seen.add(row._id);
-          await Variant.updateOne(
-            { _id: row._id, product: p._id },
+          const filter = { _id: row._id, product: p._id };
+          if (row.expectedStock !== undefined) {
+            filter.stock = whole(row.expectedStock, 'previous stock');
+            v.stock = whole(row.stock, 'stock');
+          }
+          const result = await Variant.updateOne(
+            filter,
             { $set: v },
             { session }
           );
+          if (!result.matchedCount)
+            fail(
+              'Stock changed. Reload the product before editing the quantity.',
+              409
+            );
+          if (v.stock !== undefined && v.stock !== filter.stock)
+            await InventoryLog.create(
+              [
+                {
+                  variant: row._id,
+                  delta: v.stock - filter.stock,
+                  reason: 'Product stock update',
+                  actor: req.user._id,
+                },
+              ],
+              { session }
+            );
         } else {
           const stock = whole(row.stock ?? 0, 'stock');
           const [created] = await Variant.create(
@@ -208,7 +248,12 @@ export function adminRoutes(app, wrap) {
       if (start && end && start >= end) fail('Offer end must follow start');
       const value = {
         ...data,
-        sku: string(b.sku, 'SKU', 80),
+        sku: string(
+          b.sku ||
+            'BN-COMBO-' + crypto.randomBytes(6).toString('hex').toUpperCase(),
+          'SKU',
+          80
+        ),
         price,
         parts,
         start,
@@ -311,36 +356,6 @@ export function adminRoutes(app, wrap) {
     if (!r) fail('Review not found', 404);
     res.json(r);
   });
-  route('get', '/coupons', async (req, res) =>
-    res.json(await Coupon.find().lean())
-  );
-  const couponSave = async (req, res) => {
-    const b = req.body;
-    if (!['percent', 'fixed'].includes(b.type)) fail('Invalid coupon type');
-    const data = {
-      code: string(b.code, 'code', 50).toUpperCase(),
-      type: b.type,
-      value: whole(b.value, 'value', 1, b.type === 'percent' ? 100 : 100000000),
-      minimum: whole(b.minimum || 0, 'minimum', 0, 100000000),
-      maximum: whole(b.maximum || 0, 'maximum', 0, 100000000),
-      limit: whole(b.limit || 0, 'limit'),
-      active: bool(b.active),
-      start: b.start || null,
-      end: b.end || null,
-    };
-    if (data.start && data.end && new Date(data.start) >= new Date(data.end))
-      fail('Invalid coupon dates');
-    const c = req.params.id
-      ? await Coupon.findByIdAndUpdate(req.params.id, data, {
-          new: true,
-          runValidators: true,
-        })
-      : await Coupon.create(data);
-    if (!c) fail('Coupon not found', 404);
-    res.json(c);
-  };
-  route('post', '/coupons', couponSave);
-  route('put', '/coupons/:id', couponSave);
   route('get', '/settings', async (req, res) => res.json(await settings()));
   route('put', '/settings', async (req, res) => {
     const b = req.body,
@@ -374,12 +389,10 @@ export function adminRoutes(app, wrap) {
     ])
       d.policies[k] = text(b.policies?.[k], k, 30000);
     d.faq = Array.isArray(b.faq)
-      ? b.faq
-          .slice(0, 30)
-          .map((x) => ({
-            question: string(x.question, 'question', 300),
-            answer: string(x.answer, 'answer', 3000),
-          }))
+      ? b.faq.slice(0, 30).map((x) => ({
+          question: string(x.question, 'question', 300),
+          answer: string(x.answer, 'answer', 3000),
+        }))
       : [];
     await Content.findOneAndUpdate(
       { key: 'store' },

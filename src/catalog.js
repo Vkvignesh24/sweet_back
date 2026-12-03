@@ -8,7 +8,7 @@ export const defaults = {
   heroImage: '/images/hero.webp',
   storyTitle: 'The Barathi Nutrition promise',
   storyText:
-    'From flour mixes for the morning to podis for a bowl of hot rice, our Madurai pantry brings familiar South Indian flavours to everyday meals.',
+    'Our Madurai pantry brings traditional flour mixes and podis to everyday meals.',
   storyImage: '/images/story.webp',
   email: '',
   phone: '95665 98142',
