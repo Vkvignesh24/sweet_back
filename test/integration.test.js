@@ -247,6 +247,7 @@ test(
             name: 'Guest',
             phone: '9876543210',
             address: '1 Example Street',
+            area: 'Sellur',
             city: 'Madurai',
             state: 'Tamil Nadu',
             pin: '625001',

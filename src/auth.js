@@ -1,3 +1,4 @@
+import { deliveryAddress } from './delivery.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
@@ -142,19 +143,11 @@ export function authRoutes(app, wrap, limiter) {
           req.body.addresses.length > 10
         )
           fail('Invalid addresses');
-        u.addresses = req.body.addresses.map((a) =>
-          Object.fromEntries(
-            [
-              'name',
-              'phone',
-              'address',
-              'city',
-              'state',
-              'pin',
-              'email',
-              'instructions',
-            ].map((k) => [k, string(a[k] || '', k, 300, false)])
-          )
+        // Existing legacy addresses remain readable/removable. New or edited
+        // addresses must pass the same validation as checkout.
+        const previous = (u.addresses || []).map(a => JSON.stringify(a));
+        u.addresses = req.body.addresses.map(a =>
+          previous.includes(JSON.stringify(a)) ? a : deliveryAddress(a)
         );
       }
       await u.save();

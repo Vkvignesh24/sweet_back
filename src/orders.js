@@ -3,6 +3,7 @@ import { Order, Variant, Coupon, InventoryLog } from './models.js';
 import { catalog, settings } from './catalog.js';
 import { tx } from './config.js';
 import { fail, string, resolveCart, transition } from './domain.js';
+import { deliveryAddress } from './delivery.js';
 export const hash = (s) => crypto.createHash('sha256').update(s).digest('hex');
 export async function quote(body, session) {
   const { products, combos } = await catalog(session),
@@ -22,16 +23,6 @@ export async function quote(body, session) {
     coupon: '',
   };
 }
-function address(input) {
-  const out = {};
-  for (const f of ['name', 'phone', 'address', 'city', 'state', 'pin'])
-    out[f] = string(input?.[f], f, 300);
-  if (!/^\+?[0-9 ()-]{10,16}$/.test(out.phone) || !/^\d{6}$/.test(out.pin))
-    fail('Enter a valid phone number and 6-digit PIN code');
-  for (const f of ['email', 'instructions'])
-    out[f] = string(input?.[f] || '', f, 300, false);
-  return out;
-}
 export function publicOrder(o) {
   const { guestHash, scope, key, ...rest } = o.toObject ? o.toObject() : o;
   return rest;
@@ -42,7 +33,7 @@ export async function place(body, user) {
   if (!user && !/^[a-f0-9-]{32,120}$/i.test(guest))
     fail('Invalid guest session');
   const scope = user ? String(user._id) : hash(guest);
-  const customer = address(body.customer);
+  const customer = deliveryAddress(body.customer);
   const run = () =>
     tx(async (session) => {
       const previous = await Order.findOne({ scope, key }).session(session);
